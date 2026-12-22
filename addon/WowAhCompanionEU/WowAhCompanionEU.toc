@@ -1,0 +1,14 @@
+## Interface: 16001
+## Interface-Classic: 16001
+## Title: WoW AH Companion (EU)
+## Notes: EU auction house prices. Unofficial fork of WoW AH Companion.
+## Author: Tomas Czentner (original), EU fork
+## Version: 2.1.8-eu1
+## SavedVariablesPerCharacter: WowAhCompanionDB
+
+MarketData_110.lua
+MarketData_113.lua
+MarketData_111.lua
+MarketData_114.lua
+Charts.lua
+Core.lua

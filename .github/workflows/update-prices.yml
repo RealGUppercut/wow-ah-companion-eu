@@ -1,0 +1,59 @@
+name: Update EU prices
+
+on:
+  schedule:
+    # Blizzard publishes about once an hour. Checking every 10 minutes picks it up quickly.
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Get the previous prices and history
+        run: |
+          code=0; git ls-remote --exit-code --heads origin data > /dev/null || code=$?
+          # 2 = the branch does not exist yet. Any other error stops here so history is never overwritten.
+          if [ "$code" = 2 ]; then mkdir data
+          elif [ "$code" = 0 ]; then git fetch --depth 1 origin data && git worktree add --detach data FETCH_HEAD
+          else exit "$code"; fi
+      - name: Download from Blizzard
+        env:
+          BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
+          BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
+        run: |
+          set -o pipefail
+          node scripts/update.mjs --out data | tee run.log
+      - name: Publish to the data branch
+        run: |
+          [ "$(tail -n 1 run.log)" = changed ] || exit 0
+          cd data && rm -rf .git && git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "EU prices"
+          # One commit only, so the repository does not grow by several MB an hour.
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            push -q --force "https://github.com/$GITHUB_REPOSITORY.git" data
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Stop GitHub pausing the schedule after 60 quiet days
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update-prices.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
